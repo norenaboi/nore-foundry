@@ -1,0 +1,32 @@
+{
+  "name": "@nore-foundry/main",
+  "version": "1.0.0",
+  "description": "Main gateway service.",
+  "main": "dist/src/server.js",
+  "scripts": {
+    "build": "tsc && tsc -p tsconfig.client.json && copyfiles -u 1 'public/**/*.html' 'public/**/*.css' 'public/*.ico' dist/public",
+    "dev": "nodemon",
+    "start": "node dist/src/server.js"
+  },
+  "dependencies": {
+    "@nore-foundry/auto-deploy": "*",
+    "@nore-foundry/uptime-monitor": "*",
+    "@nore-foundry/log-manager": "*",
+    "@nore-foundry/secret-manager": "*",
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "jose": "^5.10.0"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.6.2",
+    "copyfiles": "^2.4.1",
+    "nodemon": "^3.1.14",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3"
+  }
+}

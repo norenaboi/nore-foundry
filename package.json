@@ -1,0 +1,17 @@
+{
+  "name": "nore-foundry",
+  "version": "1.0.0",
+  "description": "Nore Foundry monorepo.",
+  "private": true,
+  "scripts": {
+    "build": "node services/main/scripts/dev-build.mjs",
+    "start": "npm run start --workspace=services/main",
+    "dev": "cd services/main && nodemon --config nodemon.json"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "workspaces": [
+    "services/*"
+  ]
+}

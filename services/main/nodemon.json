@@ -1,0 +1,23 @@
+{
+  "watch": [
+    "src",
+    "public",
+    "../auto-deploy/public",
+    "../auto-deploy/src",
+    "../log-manager/public",
+    "../log-manager/src",
+    "../secret-manager/public",
+    "../secret-manager/src",
+    "../uptime-monitor/public",
+    "../uptime-monitor/src"
+  ],
+  "ext": "ts,html,css",
+  "ignore": [
+    "dist/",
+    "../auto-deploy/dist/",
+    "../log-manager/dist/",
+    "../secret-manager/dist/",
+    "../uptime-monitor/dist/"
+  ],
+  "exec": "node scripts/dev-build.mjs && ts-node --project tsconfig.json src/server.ts"
+}

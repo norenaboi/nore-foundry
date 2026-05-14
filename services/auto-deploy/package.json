@@ -1,0 +1,24 @@
+{
+  "name": "@nore-foundry/auto-deploy",
+  "version": "1.0.0",
+  "description": "Handles deploy automation.",
+  "main": "dist/src/router.js",
+  "scripts": {
+    "build": "tsc && tsc -p tsconfig.client.json && copyfiles -u 1 'public/**/*.html' 'public/**/*.css' 'public/*.ico' dist/public"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.6.2",
+    "@types/pg": "^8.15.4",
+    "copyfiles": "^2.4.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3"
+  },
+  "peerDependencies": {
+    "@nore-foundry/auth-middleware": "^1.0.0"
+  }
+}

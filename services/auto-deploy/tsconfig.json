@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "module": "Node16",
+    "rootDir": "./src",
+    "outDir": "./dist/src",
+    "composite": true
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "public"],
+  "references": [
+    { "path": "./tsconfig.client.json" }
+  ]
+}

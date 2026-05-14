@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "module": "Node16",
+    "rootDir": "./src",
+    "outDir": "./dist/src",
+    "composite": true
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "public"],
+  "references": [
+    { "path": "../auto-deploy" },
+    { "path": "../uptime-monitor" },
+    { "path": "../log-manager" },
+    { "path": "../secret-manager" },
+    { "path": "./tsconfig.client.json" }
+  ]
+}

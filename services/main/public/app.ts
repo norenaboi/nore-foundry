@@ -1,3 +1,20 @@
+import { fetchCache } from './fetchCache.js';
+
+async function fetchUsername() {
+    try {
+        // Use cached fetch with 5 minute TTL
+        const data = await fetchCache.fetch('/me', { ttl: 5 * 60 * 1000 });
+        const usernameEl = document.querySelector('.username');
+        if (usernameEl && data.username) {
+            usernameEl.textContent = data.username;
+        }
+    } catch (err) {
+        console.error('Failed to fetch username:', err);
+    }
+}
+
+fetchUsername();
+
 const html = document.documentElement;
 const themeButtons = document.querySelectorAll('.theme-btn');
 
@@ -74,3 +91,17 @@ document.querySelectorAll('.more-options-wrapper').forEach(wrapper => {
 document.addEventListener('click', () => {
     document.querySelectorAll('.app-dropdown.open').forEach(d => d.classList.remove('open'));
 });
+
+const logoutBtn = document.querySelector('.dropdown-item--danger');
+if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+        try {
+            const response = await fetch('/logout', { method: 'POST' });
+            if (response.ok) {
+                window.location.href = '/login';
+            }
+        } catch (err) {
+            console.error('Logout failed:', err);
+        }
+    });
+}

@@ -24,52 +24,52 @@ const SERVICE_ROOT = path.resolve(__dirname, "..").endsWith("dist")
   ? path.resolve(__dirname, "../..")
   : path.resolve(__dirname, "..");
 const PUBLIC_DIR = path.join(SERVICE_ROOT, "dist", "public");
-app.use(express.static(PUBLIC_DIR));
+const mainStatic = express.static(PUBLIC_DIR);
 
 app.use(
   "/webhook",
   webhookRouter,
   rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
 );
-// Declaring json after webhook for raw body parsing
 app.use(express.json());
 
 app.use(
   loginRouter,
-  rateLimiter({ maxAttempts: 10, windowSeconds: 60 }),
 );
+
 app.use(
   verifyJWT,
-  mainRouter,
   rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
+  mainStatic,
+  mainRouter,
 );
 app.use(
   "/auto-deploy",
   verifyJWT,
+  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
   autoDeployStatic,
   autoDeployRouter,
-  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
 );
 app.use(
   "/uptime",
   verifyJWT,
+  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
   uptimeStatic,
   uptimeRouter,
-  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
 );
 app.use(
   "/logs",
   verifyJWT,
+  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
   logManagerStatic,
   logManagerRouter,
-  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
 );
 app.use(
   "/secrets",
   verifyJWT,
+  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
   secretManagerStatic,
   secretManagerRouter,
-  rateLimiter({ maxAttempts: 100, windowSeconds: 60 }),
 );
 
 app.get("*path", (_req: Request, res: Response) => {
@@ -94,9 +94,13 @@ export { app };
 
 async function start(): Promise<void> {
   try {
+    console.log("[Server] Initializing user database...");
     await initDb();
+    console.log("[Server] Initializing uptime database...");
     await initUptimeDb();
+    console.log("[Server] Initializing auto-deploy database...");
     await initAutoDeployDb();
+    console.log("[Server] Starting Express server...");
     app.listen(PORT, () => {
       console.log(`[Server] Running at http://localhost:${PORT}`);
     });

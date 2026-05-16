@@ -1,3 +1,20 @@
+import { fetchCache } from './fetchCache.js';
+
+async function fetchUsername() {
+    try {
+        // Use cached fetch with 5 minute TTL
+        const data = await fetchCache.fetch('/me', { ttl: 5 * 60 * 1000 });
+        const usernameEl = document.querySelector('.username');
+        if (usernameEl && data.username) {
+            usernameEl.textContent = data.username;
+        }
+    } catch (err) {
+        console.error('Failed to fetch username:', err);
+    }
+}
+
+fetchUsername();
+
 // ── Main UI Chrome: Theme & Profile Dropdown ───────────────────────────────
 
 const html = document.documentElement;
@@ -143,7 +160,7 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
 
 async function fetchAllDeploys(): Promise<Deploy[]> {
   try {
-    return await apiFetch<Deploy[]>("/deploy");
+    return await apiFetch<Deploy[]>("/auto-deploy/deploy");
   } catch {
     // 404 just means no deploys yet — anything else is a real error
     return [];
@@ -152,21 +169,21 @@ async function fetchAllDeploys(): Promise<Deploy[]> {
 
 async function fetchDeploysByName(repo: string): Promise<Deploy[]> {
   try {
-    return await apiFetch<Deploy[]>(`/deploy/${encodeURIComponent(repo)}`);
+    return await apiFetch<Deploy[]>(`/auto-deploy/deploy/${encodeURIComponent(repo)}`);
   } catch {
     return [];
   }
 }
 
 async function triggerDeploy(repo: string): Promise<void> {
-  const res = await fetch(`/deploy/${encodeURIComponent(repo)}`, {
+  const res = await fetch(`/auto-deploy/deploy/${encodeURIComponent(repo)}`, {
     method: "POST",
   });
   if (!res.ok) throw new Error(await res.text());
 }
 
 async function stopDeployById(deployId: number): Promise<void> {
-  const res = await fetch(`/deploy/stop/${deployId}`, { method: "POST" });
+  const res = await fetch(`/auto-deploy/deploy/stop/${deployId}`, { method: "POST" });
   if (!res.ok) throw new Error(await res.text());
 }
 
@@ -181,7 +198,7 @@ async function saveConfig(
   const body: Record<string, unknown> = { name, secret, path: pathDir, branch };
   if (steps && steps.length > 0) body.steps = steps;
   if (auto !== undefined) body.auto = auto;
-  const res = await fetch("/config", {
+  const res = await fetch("/auto-deploy/config", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -190,21 +207,21 @@ async function saveConfig(
 }
 
 async function killApp(name: string): Promise<void> {
-  const res = await fetch(`/app/stop/${encodeURIComponent(name)}`, {
+  const res = await fetch(`/auto-deploy/app/stop/${encodeURIComponent(name)}`, {
     method: "POST",
   });
   if (!res.ok) throw new Error(await res.text());
 }
 
 async function stopDockerApp(name: string): Promise<void> {
-  const res = await fetch(`/app/docker-stop/${encodeURIComponent(name)}`, {
+  const res = await fetch(`/auto-deploy/app/docker-stop/${encodeURIComponent(name)}`, {
     method: "POST",
   });
   if (!res.ok) throw new Error(await res.text());
 }
 
 async function deleteConfig(name: string): Promise<void> {
-  const res = await fetch(`/config/${encodeURIComponent(name)}`, {
+  const res = await fetch(`/auto-deploy/config/${encodeURIComponent(name)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(await res.text());
@@ -212,7 +229,7 @@ async function deleteConfig(name: string): Promise<void> {
 
 async function fetchConfigs(): Promise<ConfigEntry[]> {
   try {
-    return await apiFetch<ConfigEntry[]>("/configs");
+    return await apiFetch<ConfigEntry[]>("/auto-deploy/configs");
   } catch {
     return [];
   }
@@ -220,7 +237,7 @@ async function fetchConfigs(): Promise<ConfigEntry[]> {
 
 async function fetchAllCommits(): Promise<Commit[]> {
   try {
-    return await apiFetch<Commit[]>("/commits");
+    return await apiFetch<Commit[]>("/auto-deploy/commits");
   } catch {
     return [];
   }
@@ -460,7 +477,7 @@ function streamLogs(deployId: number): void {
   const output = document.getElementById("log-output")!;
   output.textContent = "";
 
-  const source = new EventSource(`/logs/stream/${deployId}`);
+  const source = new EventSource(`/auto-deploy/logs/stream/${deployId}`);
   activeStream = source;
 
   source.onmessage = (e: MessageEvent<string>) => {
@@ -544,11 +561,13 @@ function openConfigModal(prefill?: ConfigEntry): void {
   const initAuto = prefill ? prefill.auto !== false : true;
 
   // ── Detect initial preset from prefill steps ──────────────────────────────
-  type Preset = "node" | "docker";
+  type Preset = "node" | "docker" | "static";
   let activePreset: Preset = "node";
   if (prefill) {
     if (prefill.steps && prefill.steps[0]?.startsWith("docker compose")) {
       activePreset = "docker";
+    } else if (prefill.steps && prefill.steps[0]?.startsWith("npx serve")) {
+      activePreset = "static";
     }
   }
 
@@ -570,13 +589,28 @@ function openConfigModal(prefill?: ConfigEntry): void {
   // ── Reverse-engineer Docker options from prefill steps ────────────────────
   let initDockerPull = false;
   let initDockerDown = false;
-  let initDockerNoCache = false;
 
   if (prefill?.steps && activePreset === "docker") {
     const steps = prefill.steps;
     initDockerPull = steps.includes("docker compose pull");
     initDockerDown = steps.includes("docker compose down");
-    initDockerNoCache = steps.some((s) => s.includes("--no-cache"));
+  }
+
+  // ── Reverse-engineer Static options from prefill steps ────────────────────
+  let initStaticPort = "3000";
+  let initStaticPullFlag: PullFlag = "none";
+
+  if (prefill?.steps && activePreset === "static") {
+    const steps = prefill.steps;
+    if (steps[0]?.startsWith("git pull")) {
+      if (steps[0].endsWith("--rebase")) initStaticPullFlag = "--rebase";
+      else if (steps[0].endsWith("--force")) initStaticPullFlag = "--force";
+    }
+    const serveStep = steps.find((s) => s.startsWith("npx serve"));
+    const serveMatch = serveStep?.match(/npx serve -l (\d+)/);
+    if (serveMatch) {
+      initStaticPort = serveMatch[1];
+    }
   }
 
   // ── Build the form element ────────────────────────────────────────────────
@@ -624,6 +658,7 @@ function openConfigModal(prefill?: ConfigEntry): void {
             <div class="preset-picker">
               <button type="button" class="btn-preset-pill${activePreset === "node" ? " active" : ""}" data-preset="node">Node</button>
               <button type="button" class="btn-preset-pill${activePreset === "docker" ? " active" : ""}" data-preset="docker">Docker</button>
+              <button type="button" class="btn-preset-pill${activePreset === "static" ? " active" : ""}" data-preset="static">Static</button>
             </div>
           </div>
 
@@ -662,10 +697,22 @@ function openConfigModal(prefill?: ConfigEntry): void {
                 <label class="check-label"><input type="checkbox" id="docker-down" ${initDockerDown ? "checked" : ""} /><span>compose down</span></label>
               </div>
             </div>
+          </div>
+
+          <!-- Static options -->
+          <div class="preset-options${activePreset !== "static" ? " hidden" : ""}" id="static-options">
             <div class="preset-option-row">
-              <span class="option-label">Build</span>
+              <span class="option-label">Git pull</span>
               <div class="option-controls">
-                <label class="check-label"><input type="checkbox" id="docker-no-cache" ${initDockerNoCache ? "checked" : ""} /><span>--no-cache</span></label>
+                <label class="radio-label"><input type="radio" name="static-pull-flag" value="none" ${initStaticPullFlag === "none" ? "checked" : ""} /><span>git pull</span></label>
+                <label class="radio-label"><input type="radio" name="static-pull-flag" value="--rebase" ${initStaticPullFlag === "--rebase" ? "checked" : ""} /><span>--rebase</span></label>
+                <label class="radio-label"><input type="radio" name="static-pull-flag" value="--force" ${initStaticPullFlag === "--force" ? "checked" : ""} /><span>--force</span></label>
+              </div>
+            </div>
+            <div class="preset-option-row">
+              <span class="option-label">Port</span>
+              <div class="option-controls">
+                <input type="number" id="static-port" min="1" max="9999" value="${initStaticPort}" placeholder="3000" style="width: 80px;" />
               </div>
             </div>
           </div>
@@ -695,13 +742,23 @@ function openConfigModal(prefill?: ConfigEntry): void {
         form.querySelector<HTMLInputElement>("#docker-pull")?.checked ?? false;
       const down =
         form.querySelector<HTMLInputElement>("#docker-down")?.checked ?? false;
-      const noCache =
-        form.querySelector<HTMLInputElement>("#docker-no-cache")?.checked ??
-        false;
       const steps: string[] = [];
       if (pull) steps.push("docker compose pull");
       if (down) steps.push("docker compose down");
-      steps.push(`docker compose up -d --build${noCache ? " --no-cache" : ""}`);
+      steps.push("docker compose up -d --build");
+      return steps;
+    }
+    if (activePreset === "static") {
+      const portInput = form.querySelector<HTMLInputElement>("#static-port");
+      const port = portInput?.value || "3000";
+      const pullFlagEl = form.querySelector<HTMLInputElement>(
+        "input[name='static-pull-flag']:checked",
+      );
+      const pullFlag = pullFlagEl?.value ?? "none";
+      const steps: string[] = [];
+      const gitPull = pullFlag === "none" ? "git pull" : `git pull ${pullFlag}`;
+      steps.push(gitPull);
+      steps.push(`npx serve -l ${port}`);
       return steps;
     }
     // Node preset
@@ -745,6 +802,9 @@ function openConfigModal(prefill?: ConfigEntry): void {
         form
           .querySelector<HTMLElement>("#docker-options")!
           .classList.toggle("hidden", activePreset !== "docker");
+        form
+          .querySelector<HTMLElement>("#static-options")!
+          .classList.toggle("hidden", activePreset !== "static");
         updatePreview();
       });
     });
@@ -757,6 +817,9 @@ function openConfigModal(prefill?: ConfigEntry): void {
   form
     .querySelector("#docker-options")!
     .addEventListener("change", updatePreview);
+  form
+    .querySelector("#static-options")!
+    .addEventListener("input", updatePreview);
 
   // ── Submit ────────────────────────────────────────────────────────────────
   form.addEventListener("submit", async (e) => {
@@ -1245,6 +1308,20 @@ async function init(): Promise<void> {
     updateCommitFilterBtnState();
     renderCommitList();
   });
+}
+
+const logoutBtn = document.querySelector('.dropdown-item--danger');
+if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+        try {
+            const response = await fetch('/logout', { method: 'POST' });
+            if (response.ok) {
+                window.location.href = '/login';
+            }
+        } catch (err) {
+            console.error('Logout failed:', err);
+        }
+    });
 }
 
 init();

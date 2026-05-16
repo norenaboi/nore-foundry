@@ -2,14 +2,14 @@ import { Request, Response, Router } from "express";
 import path from "path";
 import bcrypt from "bcrypt";
 import { env } from "./env";
-import { signJWT, isLoggedIn } from "./jwt";
+import { signJWT } from "./jwt";
 import { getUserByUsername, recordLogin } from "./user_db";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-const COOKIE_NAME = "accessToken";
+export const COOKIE_NAME = "accessToken";
 const JWT_TTL = "8h";
 
 /**
@@ -37,7 +37,7 @@ async function issueTokenCookie(res: Response, userId: string, username: string,
     httpOnly: true,
     secure: env.NODE_ENV === "production",
     sameSite: "strict",
-    maxAge: 8 * 60 * 60 * 1000, // 8 h in ms
+    path: "/",
   });
 }
 
@@ -47,11 +47,7 @@ async function issueTokenCookie(res: Response, userId: string, username: string,
 
 export const loginRouter = Router();
 
-// GET /login — serve the login page
-loginRouter.get("/", async (req: Request, res: Response) => {
-  if (await isLoggedIn(req, COOKIE_NAME)) {
-    return res.sendFile(path.join(__dirname, "..", "public", "index.html"));
-  }
+loginRouter.get("/login", async (req: Request, res: Response) => {
   return res.sendFile(path.join(__dirname, "..", "public", "login.html"));
 });
 
@@ -80,6 +76,7 @@ loginRouter.post("/logout", (_req: Request, res: Response) => {
     httpOnly: true,
     secure: env.NODE_ENV === "production",
     sameSite: "strict",
+    path: "/",
   });
   return res.json({ ok: true });
 });

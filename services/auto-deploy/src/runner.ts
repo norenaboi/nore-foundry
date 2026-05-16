@@ -9,7 +9,7 @@ const running = new Map<string, boolean>();
 export const deployEmitters = new Map<number, EventEmitter>();
 const runningProcesses = new Map<number, ChildProcess>();
 
-export function queueDeploy(config: Config, sha256?: string) {
+export async function queueDeploy(config: Config, sha256?: string) {
   let settings = config.settings;
   let deployObj: Deploy = {
     id: 0,
@@ -25,7 +25,7 @@ export function queueDeploy(config: Config, sha256?: string) {
     queue.set(config.name, [...(queue.get(config.name) ?? []), deployObj]);
     return;
   }
-  deploy(deployObj, config);
+  await deploy(deployObj, config);
 }
 
 export async function deploy(deployObj: Deploy, config: Config) {
@@ -45,7 +45,7 @@ export async function deploy(deployObj: Deploy, config: Config) {
   const steps = config.settings.steps;
   if (!steps) {
     const errLine = `[runner error] No steps defined for deploy: ${deployObj.repo}`;
-    db.createLog(deployId, errLine, Date.now()).catch(console.error);
+    await db.createLog(deployId, errLine, Date.now());
     emitter.emit("log", errLine);
     finalize("failed");
     return;
@@ -53,7 +53,7 @@ export async function deploy(deployObj: Deploy, config: Config) {
 
   if (!existsSync(dirPath)) {
     const errLine = `[runner error] Deploy path does not exist: ${dirPath}`;
-    db.createLog(deployId, errLine, Date.now()).catch(console.error);
+    await db.createLog(deployId, errLine, Date.now());
     emitter.emit("log", errLine);
     finalize("failed");
     return;
@@ -61,14 +61,14 @@ export async function deploy(deployObj: Deploy, config: Config) {
 
   stepRunner(deployId, steps, dirPath, config.name, emitter, finalize);
 
-  function finalize(status: "success" | "failed" | "stopped") {
+  async function finalize(status: "success" | "failed" | "stopped") {
     if (finished) return;
     finished = true;
     deployObj.status = status;
     deployObj.finished_at = Date.now();
     running.delete(config.name);
     runningProcesses.delete(deployId);
-    db.updateDeployStatus(deployId, status, deployObj.finished_at).catch(console.error);
+    await db.updateDeployStatus(deployId, status, deployObj.finished_at);
     emitter.emit("done", status);
     deployEmitters.delete(deployId);
 
@@ -76,7 +76,7 @@ export async function deploy(deployObj: Deploy, config: Config) {
     if (nextQueue && nextQueue.length > 0) {
       const next = nextQueue.shift()!;
       if (nextQueue.length === 0) queue.delete(config.name);
-      deploy(next, config);
+      await deploy(next, config);
     }
   }
 }
@@ -110,16 +110,30 @@ function stepRunner(
   emitter: EventEmitter,
   finalize: (status: "success" | "failed" | "stopped") => void,
 ): void {
-  const pm2Index = steps.findIndex((s) => s.trimStart().startsWith("pm2:"));
+  // Find PM2 or serve step (both run indefinitely)
+  const pm2Index = steps.findIndex((s) => {
+    const trimmed = s.trimStart();
+    return trimmed.startsWith("pm2:") || trimmed.startsWith("npx serve");
+  });
   const fgSteps = pm2Index === -1 ? steps : steps.slice(0, pm2Index);
-  const pm2Exec =
-    pm2Index === -1
-      ? null
-      : steps[pm2Index].trimStart().slice("pm2:".length).trim();
+
+  let pm2Exec: string | null = null;
+  if (pm2Index !== -1) {
+    const step = steps[pm2Index].trimStart();
+    if (step.startsWith("pm2:")) {
+      pm2Exec = step.slice("pm2:".length).trim();
+    } else if (step.startsWith("npx serve")) {
+      // Treat npx serve as a PM2 step automatically
+      pm2Exec = step;
+    }
+  }
 
   function handleChunk(chunk: Buffer) {
     const line = chunk.toString();
-    db.createLog(deployId, line, Date.now()).catch(console.error);
+    // Fire and forget - don't await to avoid blocking the stream
+    db.createLog(deployId, line, Date.now()).catch((err) => {
+      console.error(`[runner] Failed to log for deploy ${deployId}:`, err);
+    });
     emitter.emit("log", line);
   }
 
@@ -132,15 +146,27 @@ function stepRunner(
     const pm2Name = pm2NameFor(repoName);
     const stepLabel = `[step ${steps.length}/${steps.length}] pm2: ${pm2Exec}`;
 
-    db.createLog(deployId, `\n${stepLabel}\n`, Date.now()).catch(console.error);
+    db.createLog(deployId, `\n${stepLabel}\n`, Date.now()).catch((err) => {
+      console.error(`[runner] Failed to log PM2 step for deploy ${deployId}:`, err);
+    });
     emitter.emit("log", `\n${stepLabel}\n`);
 
     // PM2 can't run `npm run x` directly — it treats the last word as a file path.
     // For npm commands, use `pm2 start npm --name <n> -- run <script>` instead.
     const npmMatch = pm2Exec.match(/^npm\s+(?:run\s+)?(\S+)$/);
-    const pm2Start = npmMatch
-      ? `pm2 start npm --name ${pm2Name} -- run ${npmMatch[1]}`
-      : `pm2 start ${pm2Exec} --name ${pm2Name}`;
+    let pm2Start: string;
+    if (npmMatch) {
+      pm2Start = `pm2 start npm --name ${pm2Name} -- run ${npmMatch[1]}`;
+    } else if (pm2Exec.startsWith("npx serve")) {
+      // For npx serve, we need to use -- to pass arguments
+      const serveMatch = pm2Exec.match(/^npx serve(.*)$/);
+      const serveArgs = serveMatch ? serveMatch[1].trim() : "";
+      pm2Start = serveArgs
+        ? `pm2 start npx --name ${pm2Name} -- serve ${serveArgs}`
+        : `pm2 start npx --name ${pm2Name} -- serve`;
+    } else {
+      pm2Start = `pm2 start ${pm2Exec} --name ${pm2Name}`;
+    }
 
     const script = [
       `pm2 delete ${pm2Name} 2>/dev/null || true`,
@@ -154,7 +180,9 @@ function stepRunner(
       handleChunk,
       (err) => {
         const errLine = `[spawn error] ${err.message}`;
-        db.createLog(deployId, errLine, Date.now()).catch(console.error);
+        db.createLog(deployId, errLine, Date.now()).catch((logErr) => {
+          console.error(`[runner] Failed to log error for deploy ${deployId}:`, logErr);
+        });
         emitter.emit("log", errLine);
         finalize("failed");
       },
@@ -188,7 +216,9 @@ function stepRunner(
     handleChunk,
     (err) => {
       const errLine = `[spawn error] ${err.message}`;
-      db.createLog(deployId, errLine, Date.now()).catch(console.error);
+      db.createLog(deployId, errLine, Date.now()).catch((logErr) => {
+        console.error(`[runner] Failed to log error for deploy ${deployId}:`, logErr);
+      });
       emitter.emit("log", errLine);
       finalize("failed");
     },
@@ -207,18 +237,18 @@ function stepRunner(
   runningProcesses.set(deployId, proc);
 }
 
-export function stopDeploy(deployId: number): boolean {
+export async function stopDeploy(deployId: number): Promise<boolean> {
   const proc = runningProcesses.get(deployId);
   if (!proc) return false;
 
   const emitter = deployEmitters.get(deployId);
   if (emitter) {
     const stopLine = "[runner] Deploy stopped by user.";
-    db.createLog(deployId, stopLine, Date.now()).catch(console.error);
+    await db.createLog(deployId, stopLine, Date.now());
     emitter.emit("log", stopLine);
   }
 
-  db.updateDeployStatus(deployId, "stopped", Date.now()).catch(console.error);
+  await db.updateDeployStatus(deployId, "stopped", Date.now());
 
   try {
     process.kill(-proc.pid!, "SIGTERM");

@@ -9,6 +9,7 @@ import { env } from "./env";
 
 export interface AuthPayload extends JWTPayload {
   sub: string;
+  username?: string;
   role?: string;
 }
 
@@ -100,7 +101,7 @@ export async function verifyJWT(
   const token = extractToken(req);
 
   if (!token) {
-    return res.redirect("/");
+    return res.redirect("/login");
   }
 
   try {
@@ -113,18 +114,20 @@ export async function verifyJWT(
   } catch (err) {
     // jose throws typed errors — map each to the right HTTP status
     if (err instanceof JoseErrors.JWTExpired) {
-      return res.status(401).json({ error: "Token expired." });
+      console.error("[jwt] Token expired.");
+      return res.redirect("/login");
     }
     if (
       err instanceof JoseErrors.JWTInvalid ||
       err instanceof JoseErrors.JWSSignatureVerificationFailed ||
       err instanceof JoseErrors.JWSInvalid
     ) {
-      return res.status(401).json({ error: "Invalid token." });
+      console.error("[jwt] Invalid token.");
+      return res.redirect("/login");
     }
     // Unexpected error (e.g. JWT_SECRET not set) — don't leak details
-    console.error("[auth-middleware] verifyJWT unexpected error:", err);
-    return res.status(500).json({ error: "Authentication error." });
+    console.error("[jwt] verifyJWT unexpected error:", err);
+    return res.redirect("/login");
   }
 }
 

@@ -13,7 +13,7 @@ import { logManagerRouter, logManagerStatic } from "@nore-foundry/log-manager";
 import { secretManagerRouter, secretManagerStatic } from "@nore-foundry/secret-manager";
 import { loginRouter } from "./auth";
 import { mainRouter } from "./router";
-import { initDb } from "./user_db";
+import { initDb } from "./db";
 
 const app = express();
 const PORT: number = parseInt(env.PORT || "3000", 10);

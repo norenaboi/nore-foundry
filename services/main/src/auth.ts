@@ -3,7 +3,7 @@ import path from "path";
 import bcrypt from "bcrypt";
 import { env } from "./env";
 import { signJWT } from "./jwt";
-import { getUserByUsername, recordLogin } from "./user_db";
+import { getUserByUsername, recordLogin } from "./db";
 
 // ---------------------------------------------------------------------------
 // Helpers
